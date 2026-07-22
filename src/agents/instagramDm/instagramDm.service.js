@@ -1,7 +1,8 @@
 const { callClaude } = require("../../core/claudeClient");
 const { withAgentLog } = require("../../core/logger");
 const descoCrm = require("../../integrations/descoCrm.client");
-const { INSTAGRAM_DM_SYSTEM_PROMPT } = require("./instagramDm.prompt");
+const { DILNOZA_SYSTEM_PROMPT } = require("./instagramDm.prompt");
+const { extractLead } = require("./instagramDm.leadParser");
 
 /**
  * @param {object} params
@@ -13,24 +14,30 @@ async function handleIncomingDm({ conversationHistory, newMessage, page }) {
   const input = { conversation_history: conversationHistory, new_message: newMessage, page };
 
   return withAgentLog("Instagram_DM_Agent", input, async () => {
-    const { json } = await callClaude(
-      INSTAGRAM_DM_SYSTEM_PROMPT,
+    // Dilnoza oddiy matn qaytaradi (JSON emas) - lead ma'lumoti matn ichidagi
+    // <LEAD_DATA>...</LEAD_DATA> yashirin blokda keladi.
+    const { raw } = await callClaude(
+      DILNOZA_SYSTEM_PROMPT,
       JSON.stringify(input),
-      { maxTokens: 800 }
+      { maxTokens: 500, expectJson: false }
     );
 
-    if (!json) throw new Error("Instagram DM Agent: Claude'dan valid JSON kelmadi");
+    const { visibleText, leadData } = extractLead(raw);
 
-    if (json.lead_detected && json.lead_data) {
+    if (leadData && leadData.name && leadData.phone) {
       await descoCrm.createLead({
-        name: json.lead_data.name,
-        phone: json.lead_data.phone,
-        productInterest: json.lead_data.product_interest,
+        name: leadData.name,
+        phone: leadData.phone,
+        productInterest: leadData.product,
         source: "instagram_dm",
       });
     }
 
-    return json;
+    return {
+      reply_text: visibleText,
+      lead_detected: Boolean(leadData && leadData.name && leadData.phone),
+      lead_data: leadData,
+    };
   });
 }
 
