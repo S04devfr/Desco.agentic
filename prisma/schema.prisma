@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model AgentLog {
+  id           String   @id @default(cuid())
+  agentName    String
+  runId        String
+  input        Json
+  output       Json
+  status       String // success | partial | error
+  latencyMs    Int
+  errorMessage String?
+  createdAt    DateTime @default(now())
+
+  @@index([agentName, createdAt])
+}
+
+model AgentIssue {
+  id             String   @id @default(cuid())
+  category       String // sotuv | marketing | instagram_dm | qarzdorlik | the_choy
+  severity       String // past | orta | yuqori
+  description    String
+  evidence       String
+  affectedEntity String
+  status         String   @default("ochiq") // ochiq | vazifaga_aylandi | yopildi
+  createdAt      DateTime @default(now())
+
+  tasks AgentTask[]
+}
+
+model AgentTask {
+  id                      String   @id @default(cuid())
+  issueId                 String?
+  issue                   AgentIssue? @relation(fields: [issueId], references: [id])
+  assignedTo              String
+  description             String
+  deadline                DateTime
+  priority                String
+  coachingNote            String?
+  requiresPersonalContact Boolean  @default(false)
+  status                  String   @default("berildi") // berildi | bajarildi | kechikkan
+  createdAt               DateTime @default(now())
+}
+
+model DebtorReminder {
+  id          String   @id @default(cuid())
+  mijozId     String
+  stage       String // yaqinlashmoqda | kechikkan | menejerga_uzatildi
+  channel     String
+  messageSent String
+  sentAt      DateTime @default(now())
+}
+
+model DailyReport {
+  id         String   @id @default(cuid())
+  reportText String
+  reportDate DateTime @default(now())
+}
+
+// Xodim/menejerlarning Telegram chat_id'ga mosligi — Trener va Qarzdorlik
+// Agent'lar shu jadval orqali "kimga yozish kerak"ni topadi.
+model StaffContact {
+  id              String   @id @default(cuid())
+  displayName     String   @unique // CRM/Claude javoblarida ishlatiladigan ism, masalan "Aziz"
+  role            String // sotuv_menejeri | texnik_jamoa | admin
+  telegramChatId  String
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+}
+
+// Instagram DM suhbat tarixi — har bir foydalanuvchi bilan bo'lgan
+// oxirgi xabarlar shu yerda saqlanadi, agent kontekstli javob berishi uchun.
+model Conversation {
+  id           String   @id @default(cuid())
+  platform     String   @default("instagram") // kelajakda boshqa kanal qo'shilishi mumkin
+  page         String // desco_premium | the_choy
+  senderId     String // Instagram foydalanuvchi PSID
+  messages     Json // [{role: "user"|"assistant", text: "...", at: "ISO8601"}, ...]
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  @@unique([platform, page, senderId])
+}
