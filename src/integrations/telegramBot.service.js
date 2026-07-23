@@ -1037,7 +1037,8 @@ Mirabbos (CEO) senga savol berdi.
 Quyida senga tizimdagi faol muammolar, faol topshiriqlar, kunlik hisobotlar, Google Sheets jadvalidagi barcha faol qarzdorlar va Desco CRM dan so'nggi 24 soatdagi deals (kelishuvlar/leadlar) va calls (qo'ng'iroqlar) ro'yxati taqdim etilgan.
 Sening vazifang — ushbu ma'lumotlardan foydalanib, savolga o'zbek tilida juda aniq, professional, muloyim va batafsil javob berish.
 Agar savol jami qarzdorlik summasi haqida bo'lsa, Google Sheets ma'lumotlaridan hisobla.
-Agar savol CRM dagi yangi leadlar, sdelkalar yoki menejerlar qo'ng'iroqlar soni va sifati haqida bo'lsa, Desco CRM ma'lumotlaridan (recent_crm_deals va recent_crm_calls) foydalanib batafsil tahlil ber.
+Agar savol CRM dagi yangi leadlar, sdelkalar, buyurtmalar (zakazlar) yoki menejerlar qo'ng'iroqlari haqida bo'lsa, Desco CRM ma'lumotlaridan foydalanib batafsil tahlil ber.
+⚠️ DIQQAT: Tizimda statusi 'Yopildi-yutuq' (Closed Won) bo'lgan har bir deal (kelishuv) — muvaffaqiyatli "Yangi Buyurtma (Zakaz)" hisoblanadi. Agar foydalanuvchi buyurtmalar (zakazlar) sonini so'rasa yoki CRM hisobotini so'rasa, so'nggi 24 soatdagi 'Yopildi-yutuq' statusidagi kelishuvlarning umumiy sonini hisoblab: "Jami muvaffaqiyatli tushgan buyurtmalar (zakazlar) soni: X ta" ko'rinishida hisobotning eng boshida juda aniq ko'rsat.
 Javobni chiroyli formatla (HTML formatida, ya'ni bold <b>, italic <i>, pre formatlaridan foydalanib). Javobni juda chiroyli va mukammal korporativ uslubda tayyorla.
 ⚠️ DIQQAT: Sening javobingda FAQAT <b>, <i>, <u>, <s>, <code>, <pre> va <a href="..."> teglarigina ruxsat etiladi!
 Hech qanday <html>, <body>, <p>, <div>, <ul>, <li> teglarini ishlatma. Ro'yxatlar uchun shunchaki "• " belgisidan foydalan.`;
@@ -1089,6 +1090,7 @@ async function handleCrm(botInstance, chatId) {
     const systemPrompt = `Sen Desco CRM tizimidan kelgan ma'lumotlarni tahlil qiluvchi professional Sales & Leads Analitigisan.
 Senga so'nggi 24 soatdagi kelishuvlar (deals) va qo'ng'iroqlar (calls) taqdim etilgan.
 Sening vazifang — quyidagilarni o'z ichiga olgan juda chiroyli, tizimli va tushunarli sotuv hisobotini o'zbek tilida tayyorlash:
+⚠️ DIQQAT: Tizimda statusi 'Yopildi-yutuq' (Closed Won) bo'lgan har bir deal (kelishuv) — muvaffaqiyatli "Yangi Buyurtma (Zakaz)" hisoblanadi. Hisobotingning eng boshida "Jami muvaffaqiyatli tushgan buyurtmalar (zakazlar) soni: X ta" deb yirik va aniq ko'rsat (X — 'Yopildi-yutuq' statusidagi kelishuvlar soni).
 1. Yangi leadlar soni va ularning manbalari (facebook, telegram va h.k.).
 2. Muzokaradagi sdelkalar va ularning holati.
 3. Yopilgan/yutib olingan sdelkalar va ularning jami muvaffaqiyati.
