@@ -12,10 +12,39 @@ const { SUPERVAYZER_SYSTEM_PROMPT } = require("./supervayzer.prompt");
  * @param {boolean} [opts.dryRun=false] - true bo'lsa, DB'ga yozmaydi, faqat qaytaradi
  */
 async function runSupervayzer({ dryRun = false } = {}) {
+  const since = new Date(Date.now() - 24 * 3600 * 1000);
+
+  const activeConvos = await prisma.conversation.findMany({
+    where: { updatedAt: { gte: since } }
+  });
+
+  const formattedConvos = activeConvos.map(c => ({
+    page: c.page,
+    senderId: c.senderId,
+    updatedAt: c.updatedAt,
+    messagesCount: Array.isArray(c.messages) ? c.messages.length : 0,
+    lastMessages: Array.isArray(c.messages) ? c.messages.slice(-5) : []
+  }));
+
+  const dmLogs = await prisma.agentLog.findMany({
+    where: {
+      agentName: "Instagram_DM_Agent",
+      createdAt: { gte: since }
+    },
+    select: {
+      status: true,
+      latencyMs: true,
+      errorMessage: true,
+      createdAt: true,
+      output: true
+    }
+  });
+
   const input = {
     deals: await descoCrm.getRecentDeals({ sinceHours: 24 }),
     calls: await descoCrm.getRecentCalls({ sinceHours: 24 }),
-    // TODO: dilnoza/instagram_dm loglari va the_choy kunlik sotuvi shu yerga qo'shiladi
+    instagram_conversations: formattedConvos,
+    instagram_dm_logs: dmLogs
   };
 
   return withAgentLog("Supervayzer_Agent", input, async () => {

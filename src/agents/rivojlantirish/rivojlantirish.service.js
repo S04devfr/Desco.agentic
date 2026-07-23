@@ -5,9 +5,21 @@ const { RIVOJLANTIRISH_SYSTEM_PROMPT } = require("./rivojlantirish.prompt");
 const { generateDesignBrief } = require("../dizayner/dizayner.service");
 
 async function runRivojlantirish({ dryRun = false } = {}) {
+  const since30Days = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+  const prismaInstance = require("../../core/prisma").prisma;
+
+  const issues = await prismaInstance.agentIssue.findMany({
+    where: { createdAt: { gte: since30Days } }
+  });
+
+  const tasks = await prismaInstance.agentTask.findMany({
+    where: { createdAt: { gte: since30Days } }
+  });
+
   const input = {
-    deals: await descoCrm.getRecentDeals({ sinceHours: 24 * 30 }), // 30 kunlik tarix
-    // TODO: the_choy_instagram_insights, facebook_lead_ads_spend shu yerga qo'shiladi
+    deals: await descoCrm.getRecentDeals({ sinceHours: 24 * 30 }),
+    historical_issues: issues,
+    historical_tasks: tasks
   };
 
   return withAgentLog("Rivojlantirish_Agent", input, async () => {

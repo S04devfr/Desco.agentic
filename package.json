@@ -5,18 +5,22 @@
   "main": "src/server.js",
   "type": "commonjs",
   "scripts": {
+    "start": "node src/server.js",
     "dev": "node src/server.js",
     "test": "node --test tests/*.test.js",
     "prisma:generate": "prisma generate",
-    "prisma:migrate": "prisma migrate dev"
+    "prisma:migrate": "prisma migrate dev",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@prisma/client": "^5.20.0",
     "dotenv": "^16.4.5",
+    "ejs": "^3.1.10",
     "express": "^4.19.2",
+    "googleapis": "^140.0.1",
     "node-cron": "^3.0.3",
     "node-telegram-bot-api": "^0.66.0",
-    "googleapis": "^140.0.1",
+    "socket.io": "^4.8.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {

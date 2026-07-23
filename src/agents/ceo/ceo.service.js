@@ -10,11 +10,39 @@ const CEO_CHAT_ID = process.env.TELEGRAM_CHAT_ID_CEO_REPORT;
 async function runCeo({ dryRun = false } = {}) {
   const since = new Date(Date.now() - 24 * 3600 * 1000);
 
+  const activeConvos = await prisma.conversation.findMany({
+    where: { updatedAt: { gte: since } }
+  });
+
+  const descoPremiumConvosCount = activeConvos.filter(c => c.page === "desco_premium").length;
+  const theChoyConvosCount = activeConvos.filter(c => c.page === "the_choy").length;
+
+  const dmLogs = await prisma.agentLog.findMany({
+    where: {
+      agentName: "Instagram_DM_Agent",
+      createdAt: { gte: since }
+    }
+  });
+
+  const leadsGeneratedCount = dmLogs.filter(log => log.output?.lead_detected).length;
+
+  const lastRivojlantirishLog = await prisma.agentLog.findFirst({
+    where: { agentName: "Rivojlantirish_Agent", status: "success" },
+    orderBy: { createdAt: "desc" }
+  });
+
+  const recentOpportunities = lastRivojlantirishLog ? lastRivojlantirishLog.output?.opportunities : [];
+
   const input = {
     issues: await prisma.agentIssue.findMany({ where: { createdAt: { gte: since } } }),
     tasks: await prisma.agentTask.findMany({ where: { createdAt: { gte: since } } }),
     debtorReminders: await prisma.debtorReminder.findMany({ where: { sentAt: { gte: since } } }),
-    // TODO: Rivojlantirish va Instagram DM Agent'ning kunlik xulosalari shu yerga qo'shiladi
+    instagram_statistics: {
+      desco_premium_dms: descoPremiumConvosCount,
+      the_choy_dms: theChoyConvosCount,
+      leads_generated: leadsGeneratedCount
+    },
+    recent_opportunities: recentOpportunities
   };
 
   return withAgentLog("CEO_Agent", input, async () => {

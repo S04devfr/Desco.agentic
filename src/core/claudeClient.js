@@ -1,11 +1,16 @@
 /**
- * Markazlashgan Claude API wrapper.
- * Barcha 7 agent shu funksiya orqali Claude API'ga murojaat qiladi —
- * shunda retry, xato boshqaruvi va JSON-parse logikasi bir joyda bo'ladi.
+ * Markazlashgan LLM API wrapper.
+ * Anthropic Claude yoki OpenAI API key borligiga qarab avtomatik moslashadi.
+ * Agar faqat OPENAI_API_KEY kiritilgan bo'lsa, OpenAI gpt-4o modeliga yo'naltiriladi.
  */
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
+
+const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
+
+const { updateAgentAction } = require("./logger");
 
 class ClaudeCallError extends Error {
   constructor(message, cause) {
@@ -24,9 +29,16 @@ class ClaudeCallError extends Error {
  * @returns {Promise<{raw: string, json: object|null, usage: object, latencyMs: number}>}
  */
 async function callClaude(systemPrompt, userMessage, opts = {}) {
+  updateAgentAction("🧠 Claude'ga so'rov");
   const { maxTokens = 1500, expectJson = true } = opts;
   const started = Date.now();
 
+  // Agar faqat OpenAI API key sozlangan bo'lsa
+  if (process.env.OPENAI_API_KEY && !process.env.ANTHROPIC_API_KEY) {
+    return callOpenAI(systemPrompt, userMessage, { maxTokens, expectJson, started });
+  }
+
+  // Standart Anthropic oqimi
   const doRequest = async (extraInstruction) => {
     const messages = [
       {
@@ -45,7 +57,7 @@ async function callClaude(systemPrompt, userMessage, opts = {}) {
         "anthropic-version": "2023-06-01",
       },
       body: JSON.stringify({
-        model: MODEL,
+        model: CLAUDE_MODEL,
         max_tokens: maxTokens,
         system: systemPrompt,
         messages,
@@ -92,6 +104,50 @@ async function callClaude(systemPrompt, userMessage, opts = {}) {
   }
 
   return { raw, json, usage: data.usage, latencyMs: Date.now() - started };
+}
+
+/** OpenAI orqali so'rov yuborish */
+async function callOpenAI(systemPrompt, userMessage, opts) {
+  updateAgentAction("🧠 Claude'ga so'rov");
+  const { maxTokens, expectJson, started } = opts;
+
+  const body = {
+    model: OPENAI_MODEL,
+    messages: [
+      { role: "system", content: systemPrompt },
+      { role: "user", content: userMessage }
+    ],
+    max_tokens: maxTokens,
+  };
+
+  if (expectJson) {
+    body.response_format = { type: "json_object" };
+  }
+
+  const res = await fetch(OPENAI_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
+    },
+    body: JSON.stringify(body)
+  });
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new ClaudeCallError(`OpenAI API xato: ${res.status} ${text}`);
+  }
+
+  const data = await res.json();
+  const raw = data.choices?.[0]?.message?.content || "";
+  const usage = data.usage || {};
+
+  let json = null;
+  if (expectJson) {
+    json = tryParseJson(raw);
+  }
+
+  return { raw, json, usage, latencyMs: Date.now() - started };
 }
 
 function tryParseJson(text) {

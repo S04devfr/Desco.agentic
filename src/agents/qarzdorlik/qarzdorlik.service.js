@@ -15,14 +15,38 @@ const TG_TOKEN_MANAGER = process.env.TELEGRAM_BOT_TOKEN_TRENER;
 /**
  * @param {object} opts
  * @param {boolean} [opts.dryRun=false] - true bo'lsa, xabar yubormaydi/Sheets yangilamaydi
+ * @param {string} [opts.tone="neytral"] - xabarning ohangi: qatiy | muloyim | neytral
  */
-async function runQarzdorlik({ dryRun = false } = {}) {
+async function runQarzdorlik({ dryRun = false, tone = "neytral" } = {}) {
   const allRows = await sheets.readDebtRows();
   const today = new Date();
 
+  // Jadval ustunlarini buzmaslik va eslatmalar sonini to'g'ri kuzatish uchun,
+  // eslatmalar loglarini bevosita ma'lumotlar bazasidan (Prisma) yuklaymiz.
+  const rowsWithDbLogs = [];
+  for (const row of allRows) {
+    if (!row.mijozId || !row.ism) continue;
+
+    const eslatmaSoni = await prisma.debtorReminder.count({
+      where: { mijozId: row.mijozId }
+    });
+
+    const lastReminder = await prisma.debtorReminder.findFirst({
+      where: { mijozId: row.mijozId },
+      orderBy: { sentAt: "desc" }
+    });
+    const oxirgiEslatmaSanasi = lastReminder ? lastReminder.sentAt.toISOString().slice(0, 10) : "";
+
+    rowsWithDbLogs.push({
+      ...row,
+      eslatmaSoni: String(eslatmaSoni),
+      oxirgiEslatmaSanasi
+    });
+  }
+
   // Kod darajasida oldindan filtrlash — faqat diqqat talab qiladigan qatorlarni
   // Claude'ga yuboramiz (token tejash + aniqlik uchun).
-  const attentionRows = allRows
+  const attentionRows = rowsWithDbLogs
     .map((row) => ({ ...row, _stage: calcStage(row, today) }))
     .filter((row) => row._stage !== "yoq");
 
@@ -31,7 +55,11 @@ async function runQarzdorlik({ dryRun = false } = {}) {
     return { actions: [] };
   }
 
-  const input = { rows: attentionRows, today_date: today.toISOString().slice(0, 10) };
+  const input = {
+    rows: attentionRows,
+    today_date: today.toISOString().slice(0, 10),
+    requested_tone: tone
+  };
 
   return withAgentLog("Qarzdorlik_Agent", input, async () => {
     const { json } = await callClaude(
@@ -41,6 +69,8 @@ async function runQarzdorlik({ dryRun = false } = {}) {
     );
 
     if (!json) throw new Error("Qarzdorlik: Claude'dan valid JSON kelmadi");
+
+    const pendingReminders = [];
 
     for (const action of json.actions || []) {
       const guard = guardDebtMessage(action.message_sent || "");
@@ -53,45 +83,32 @@ async function runQarzdorlik({ dryRun = false } = {}) {
 
       if (dryRun) continue;
 
-      if (action.channel === "telegram_mijoz") {
-        await sendTelegramMessage(TG_TOKEN_DEBTOR, action.recipient_phone, action.message_sent);
-      } else if (action.channel === "telegram_menejer") {
-        const chatId = await resolveChatId(action.manager_name);
-        if (!chatId) {
-          console.error(
-            `[Qarzdorlik] Menejer "${action.manager_name}" StaffContact jadvalida topilmadi — xabar yuborilmadi.`
-          );
-          continue;
-        }
-        await sendTelegramMessage(TG_TOKEN_MANAGER, chatId, action.message_sent);
-      }
+      const matchingRow = attentionRows.find(r => r.mijozId === action.mijoz_id);
+      const clientName = matchingRow ? matchingRow.ism : "";
+      const clientPhone = matchingRow ? matchingRow.telefon : (action.recipient_phone || "");
+      const amount = matchingRow ? matchingRow.jamiSumma : "";
 
-      await prisma.debtorReminder.create({
+      const reminder = await prisma.debtorReminder.create({
         data: {
           mijozId: action.mijoz_id,
           stage: action.stage,
           channel: action.channel,
           messageSent: action.message_sent,
+          status: "PENDING",
+          managerName: action.manager_name || (matchingRow ? matchingRow.masulMenejer : ""),
+          clientPhone,
+          clientName,
+          amount,
         },
       });
 
-      if (action.row_index && action.sheet_update) {
-        await sheets.updateReminderCount(action.row_index, {
-          eslatmaSoni: action.sheet_update.eslatma_soni,
-          oxirgiEslatmaSanasi: action.sheet_update.oxirgi_eslatma_sanasi,
-        });
-      }
+      pendingReminders.push(reminder);
     }
 
-    // Log'da mijoz telefoni to'liq ko'rinmasin (qo'shimcha PII himoyasi)
-    const maskedForLog = {
-      ...json,
-      actions: (json.actions || []).map((a) => ({
-        ...a,
-        recipient_phone: a.recipient_phone ? maskPhone(a.recipient_phone) : undefined,
-      })),
+    return {
+      summary: json.summary || `Bugun ${pendingReminders.length} ta eslatma yuborilishi kutilmoqda.`,
+      pendingReminders
     };
-    return maskedForLog;
   });
 }
 

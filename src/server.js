@@ -1,22 +1,40 @@
 require("dotenv").config();
 const express = require("express");
+const path = require("path");
 
 const webhooksRoutes = require("./routes/webhooks.routes");
+const dashboardRoutes = require("./routes/dashboard.routes");
 const { scheduleSupervayzer } = require("./agents/supervayzer/supervayzer.cron");
 const { scheduleQarzdorlik } = require("./agents/qarzdorlik/qarzdorlik.cron");
 const { scheduleRivojlantirish } = require("./agents/rivojlantirish/rivojlantirish.cron");
 const { scheduleCeo } = require("./agents/ceo/ceo.cron");
+const { initTelegramBot } = require("./integrations/telegramBot.service");
 
 const app = express();
 app.use(express.json());
 
+// EJS shablonlarini sozlash
+app.set("view engine", "ejs");
+app.set("views", path.join(__dirname, "../views"));
+
 app.get("/health", (req, res) => res.json({ ok: true, service: "hunter-ai" }));
 app.use("/webhooks", webhooksRoutes);
-app.use("/agents", webhooksRoutes); // /agents/manual/... va /agents/dizayner/generate uchun ham qulay yo'l
+app.use("/agents", webhooksRoutes);
+app.use("/", dashboardRoutes);
 
 const PORT = process.env.PORT || 8787;
-app.listen(PORT, () => {
+
+const http = require("http");
+const server = http.createServer(app);
+const { attachLiveOffice } = require("./integrations/liveOffice.server");
+
+attachLiveOffice(server);
+
+server.listen(PORT, () => {
   console.log(`Hunter AI ${PORT}-portda ishga tushdi.`);
+  
+  // Interaktiv Telegram Botni ishga tushiramiz
+  initTelegramBot();
 
   if (process.env.NODE_ENV === "production") {
     scheduleSupervayzer();

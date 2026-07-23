@@ -4,6 +4,8 @@
  */
 
 async function sendTelegramMessage(botToken, chatIdOrUsername, text) {
+  const { updateAgentAction } = require("../core/logger");
+  updateAgentAction("💬 Telegram yubormoqda");
   if (!botToken) {
     console.log("[MOCK Telegram] Bot token yo'q. Yuborilishi kerak edi:", {
       to: chatIdOrUsername,

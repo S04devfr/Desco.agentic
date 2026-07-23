@@ -13,35 +13,50 @@ const { google } = require("googleapis");
 
 const SPREADSHEET_ID = process.env.GOOGLE_SHEETS_SPREADSHEET_ID;
 const RANGE = process.env.GOOGLE_SHEETS_RANGE || "Qarzdorlik!A2:K";
+const ORDERS_RANGE = process.env.GOOGLE_SHEETS_ORDERS_RANGE || "'Buyurtmalar'!A4:K";
 const CREDENTIALS_PATH = process.env.GOOGLE_SHEETS_CREDENTIALS_JSON;
 
 function isConfigured() {
-  return Boolean(SPREADSHEET_ID && CREDENTIALS_PATH);
+  return Boolean(SPREADSHEET_ID && (CREDENTIALS_PATH || process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING));
 }
 
 async function getSheetsClient() {
-  const auth = new google.auth.GoogleAuth({
-    keyFile: CREDENTIALS_PATH,
+  const authConfig = {
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
-  });
+  };
+
+  const credsJson = process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING;
+  if (credsJson) {
+    try {
+      authConfig.credentials = JSON.parse(credsJson);
+    } catch (err) {
+      console.error("[getSheetsClient] GOOGLE_SHEETS_CREDENTIALS_JSON_STRING parslashda xato:", err.message);
+    }
+  } else {
+    authConfig.keyFile = CREDENTIALS_PATH;
+  }
+
+  const auth = new google.auth.GoogleAuth(authConfig);
   return google.sheets({ version: "v4", auth });
 }
 
 const COLUMNS = [
-  "mijozId",
-  "ism",
-  "telefon",
-  "mahsulot",
-  "jamiSumma",
-  "oylikTolov",
-  "keyingiTolovSanasi",
-  "holat",
-  "eslatmaSoni",
-  "oxirgiEslatmaSanasi",
-  "masulMenejer",
+  "mijozId",               // A: №
+  "sana",                   // B: Сана
+  "ism",                    // C: Клиент Исми
+  "telefon",                // D: Нумер (phone)
+  "shahar",                 // E: Шахар
+  "jamiSumma",              // F: Суммаси
+  "mahsulot",               // G: Махсулот
+  "holat",                  // H: Холати
+  "tolovHolati",            // I: Охирги гаплашилган сана (tolandi / date)
+  "keyingiTolovSanasi",     // J: Кайта чикиш (Next callback date)
+  "masulMenejer",           // K: (Optional / Column K)
 ];
 
 async function readDebtRows() {
+  const { updateAgentAction } = require("../core/logger");
+  updateAgentAction("📄 Sheets yangilanmoqda");
   if (!isConfigured()) {
     return mockRows();
   }
@@ -52,28 +67,135 @@ async function readDebtRows() {
   });
   const rows = res.data.values || [];
   return rows.map((row, idx) => {
-    const obj = { _rowIndex: idx + 2 }; // +2: sarlavha qatori + 1-based index
-    COLUMNS.forEach((col, i) => (obj[col] = row[i] || ""));
+    const obj = { _rowIndex: idx + 4 }; // +4: data starts from A4
+    COLUMNS.forEach((col, i) => (obj[col] = row[i] ? row[i].trim() : ""));
     return obj;
   });
 }
 
 /**
- * @param {number} rowIndex - haqiqiy qator raqami (Sheets'dagi, 1-based)
+ * @param {number} rowIndex - Row index in Google Sheets
  * @param {{eslatmaSoni: number, oxirgiEslatmaSanasi: string}} updates
  */
 async function updateReminderCount(rowIndex, updates) {
+  // Eslatma hisobi ma'lumotlar bazasida (DebtorReminder modelida) yuritilishi sababli,
+  // va foydalanuvchining jadvali tuzilishini buzib qo'ymaslik uchun, bu yozish funksiyasi
+  // o'chirildi (no-op). Bu jadvalni 100% xavfsiz (faqat o'qiladigan) saqlaydi.
+  console.log(`[GoogleSheets Client] Eslatma yozilmadi (baza orqali boshqariladi): row=${rowIndex}`, updates);
+  return;
+}
+
+/**
+ * Yangi buyurtmani Google Sheets jadvalining oxiriga yozadi.
+ *
+ * @param {object} orderData
+ * @returns {Promise<number>} - yangi qo'shilgan buyurtma ID si (№)
+ */
+async function appendDebtRow(orderData, clearFirst = false) {
+  const { updateAgentAction } = require("../core/logger");
+  updateAgentAction("📄 Sheets yangilanmoqda");
   if (!isConfigured()) {
-    console.log("[MOCK] Sheets yangilanishi:", rowIndex, updates);
-    return;
+    console.log("[MOCK] Sheets yangi qator append qilindi:", orderData);
+    return 999;
   }
+  
   const sheets = await getSheetsClient();
+
+  if (clearFirst) {
+    try {
+      await sheets.spreadsheets.values.clear({
+        spreadsheetId: SPREADSHEET_ID,
+        range: "'Buyurtmalar'!A4:K1000",
+      });
+      console.log("[GoogleSheets] Buyurtmalar varag'i A4:K1000 tozalandi.");
+    } catch (clearErr) {
+      console.warn("Jadvalni tozalashda xatolik:", clearErr.message);
+    }
+  }
+  
+  // 1. A3:K3 da sarlavhalar (headers) borligini ta'minlaymiz
+  try {
+    const headerRes = await sheets.spreadsheets.values.get({
+      spreadsheetId: SPREADSHEET_ID,
+      range: "'Buyurtmalar'!A3:K3",
+    });
+    const headerRows = headerRes.data.values || [];
+    if (headerRows.length === 0 || !headerRows[0][0]) {
+      const headers = [
+        "T/r (№)",
+        "Sana",
+        "Mijoz Ismi",
+        "Telefon",
+        "Shahar",
+        "Jami Summa (so'm)",
+        "Mahsulot",
+        "Holat",
+        "Oxirgi Aloqa",
+        "Muddati (Qayta chiqish)",
+        "Mas'ul Menejer"
+      ];
+      await sheets.spreadsheets.values.update({
+        spreadsheetId: SPREADSHEET_ID,
+        range: "'Buyurtmalar'!A3:K3",
+        valueInputOption: "RAW",
+        requestBody: {
+          values: [headers]
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("Sarlavhalarni tekshirishda xato:", err.message);
+  }
+
+  // 2. Oxirgi tartib raqam va yangi qator indeksini aniqlash uchun jadvalni o'qiymiz
+  const res = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: ORDERS_RANGE,
+  });
+  
+  const rawRows = res.data.values || [];
+  // Faqat haqiqiy ma'lumotga ega qatorlarni filtrlaymiz (Column A to'la bo'lgan qatorlar)
+  const validRows = rawRows.filter(r => r && r.length > 0 && r[0] && r[0].trim() !== "");
+  
+  let nextIdNum = 1;
+  if (validRows.length > 0) {
+    const lastRow = validRows[validRows.length - 1];
+    const lastId = lastRow[0];
+    const lastNum = parseInt(lastId, 10);
+    if (!isNaN(lastNum)) {
+      nextIdNum = lastNum + 1;
+    }
+  }
+
+  // 3. Qator ma'lumotlarini yig'amiz
+  const newRow = [
+    nextIdNum.toString(),               // A: №
+    orderData.sana || "",               // B: Sana
+    orderData.ism || "",                // C: Mijoz Ismi
+    orderData.telefon || "",            // D: Telefon
+    orderData.shahar || "",             // E: Shahar
+    orderData.jamiSumma || "",          // F: Jami Summa
+    orderData.mahsulot || "",           // G: Mahsulot
+    orderData.holat || "yangi",         // H: Holati
+    "",                                 // I: Oxirgi Aloqa
+    orderData.keyingiTolovSanasi || "", // J: Muddati (Qayta chiqish)
+    orderData.masulMenejer || ""        // K: Mas'ul menejer
+  ];
+
+  // 4. Ma'lumotlarni aniq o'z qatoriga yo'naltiramiz (hech qanday siljish bo'lmaydi)
+  const targetRowIndex = validRows.length + 4;
+  const targetRange = `'Buyurtmalar'!A${targetRowIndex}:K${targetRowIndex}`;
+
   await sheets.spreadsheets.values.update({
     spreadsheetId: SPREADSHEET_ID,
-    range: `Qarzdorlik!I${rowIndex}:J${rowIndex}`,
+    range: targetRange,
     valueInputOption: "RAW",
-    requestBody: { values: [[updates.eslatmaSoni, updates.oxirgiEslatmaSanasi]] },
+    requestBody: {
+      values: [newRow]
+    }
   });
+
+  return nextIdNum;
 }
 
 function mockRows() {
@@ -112,4 +234,4 @@ function mockRows() {
   ];
 }
 
-module.exports = { readDebtRows, updateReminderCount, isConfigured };
+module.exports = { readDebtRows, updateReminderCount, appendDebtRow, isConfigured };
