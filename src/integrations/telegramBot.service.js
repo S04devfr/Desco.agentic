@@ -179,9 +179,13 @@ function setupBotHandlers(botInstance, botName) {
         const botUsername = botMe ? botMe.username : fallbackUsername;
 
         const isMentioned = text.includes(`@${botUsername}`) || 
+                            (botName === "Qarzdorlik_Bot" && (text.includes("@descomenejer_bot") || text.includes("@desco_hisobchi_bot"))) ||
                             (msg.reply_to_message && msg.reply_to_message.from && 
                              (msg.reply_to_message.from.id === (botMe ? botMe.id : null) || 
-                              msg.reply_to_message.from.username === botUsername));
+                              msg.reply_to_message.from.username === botUsername ||
+                              (botName === "Qarzdorlik_Bot" && 
+                               (msg.reply_to_message.from.username === "descomenejer_bot" || 
+                                msg.reply_to_message.from.username === "desco_hisobchi_bot"))));
 
         let processed = false;
 
