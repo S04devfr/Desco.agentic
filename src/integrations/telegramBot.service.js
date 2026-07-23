@@ -23,27 +23,48 @@ function initTelegramBot() {
   let designerStarted = false;
 
   if (BOT_TOKEN_TRENER) {
-    const trainerBot = new TelegramBot(BOT_TOKEN_TRENER, { polling: true });
-    setupBotHandlers(trainerBot, "Trener_Bot");
-    bot = trainerBot;
-    trainerStarted = true;
-    console.log("[TelegramBot] Trener bot polling faollashtirildi.");
+    const trainerBot = new TelegramBot(BOT_TOKEN_TRENER);
+    trainerBot.deleteWebHook().then(() => {
+      trainerBot.startPolling();
+      setupBotHandlers(trainerBot, "Trener_Bot");
+      bot = trainerBot;
+      trainerStarted = true;
+      console.log("[TelegramBot] Trener bot polling faollashtirildi.");
+    }).catch(err => {
+      console.warn("[TelegramBot - Trener] Webhook o'chirishda ogohlantirish:", err.message);
+      trainerBot.startPolling();
+      setupBotHandlers(trainerBot, "Trener_Bot");
+    });
   }
 
   if (BOT_TOKEN_QARZDORLIK) {
-    const debtorBot = new TelegramBot(BOT_TOKEN_QARZDORLIK, { polling: true });
-    setupBotHandlers(debtorBot, "Qarzdorlik_Bot");
-    if (!bot) bot = debtorBot;
-    debtorStarted = true;
-    console.log("[TelegramBot] Qarzdorlik bot polling faollashtirildi.");
+    const debtorBot = new TelegramBot(BOT_TOKEN_QARZDORLIK);
+    debtorBot.deleteWebHook().then(() => {
+      debtorBot.startPolling();
+      setupBotHandlers(debtorBot, "Qarzdorlik_Bot");
+      if (!bot) bot = debtorBot;
+      debtorStarted = true;
+      console.log("[TelegramBot] Qarzdorlik bot polling faollashtirildi.");
+    }).catch(err => {
+      console.warn("[TelegramBot - Qarzdorlik] Webhook o'chirishda ogohlantirish:", err.message);
+      debtorBot.startPolling();
+      setupBotHandlers(debtorBot, "Qarzdorlik_Bot");
+    });
   }
 
   if (BOT_TOKEN_DIZAYNER) {
-    const designerBot = new TelegramBot(BOT_TOKEN_DIZAYNER, { polling: true });
-    setupBotHandlers(designerBot, "Dizayner_Bot");
-    if (!bot) bot = designerBot;
-    designerStarted = true;
-    console.log("[TelegramBot] Dizayner bot polling faollashtirildi.");
+    const designerBot = new TelegramBot(BOT_TOKEN_DIZAYNER);
+    designerBot.deleteWebHook().then(() => {
+      designerBot.startPolling();
+      setupBotHandlers(designerBot, "Dizayner_Bot");
+      if (!bot) bot = designerBot;
+      designerStarted = true;
+      console.log("[TelegramBot] Dizayner bot polling faollashtirildi.");
+    }).catch(err => {
+      console.warn("[TelegramBot - Dizayner] Webhook o'chirishda ogohlantirish:", err.message);
+      designerBot.startPolling();
+      setupBotHandlers(designerBot, "Dizayner_Bot");
+    });
   }
 
   if (!trainerStarted && !debtorStarted && !designerStarted) {
