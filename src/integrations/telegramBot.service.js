@@ -67,7 +67,7 @@ function initTelegramBot() {
     });
   }
 
-  if (!trainerStarted && !debtorStarted && !designerStarted) {
+  if (!BOT_TOKEN_TRENER && !BOT_TOKEN_QARZDORLIK && !BOT_TOKEN_DIZAYNER) {
     console.log("[TelegramBot] Hech qanday bot tokeni aniqlanmadi (TRENER, QARZDORLIK yoki DIZAYNER).");
   }
   
