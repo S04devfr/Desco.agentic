@@ -16,6 +16,7 @@ let verifiedCeoChatId = process.env.TELEGRAM_CHAT_ID_CEO_REPORT || null;
 
 let bot = null;
 const pendingOrders = {};
+const STARTUP_TIME = Math.floor(Date.now() / 1000);
 
 function initTelegramBot() {
   let trainerStarted = false;
@@ -87,6 +88,9 @@ function setupBotHandlers(botInstance, botName) {
   });
 
   botInstance.on("channel_post", async (msg) => {
+    if (msg.date && msg.date < STARTUP_TIME - 10) {
+      return; // Ignore historical/queued messages delivered on start
+    }
     const chatId = msg.chat.id.toString();
     const text = msg.text ? msg.text.trim() : "";
     if (text) {
@@ -106,6 +110,9 @@ function setupBotHandlers(botInstance, botName) {
   });
 
   botInstance.on("message", async (msg) => {
+    if (msg.date && msg.date < STARTUP_TIME - 10) {
+      return; // Ignore historical/queued messages delivered on start
+    }
     const chatId = msg.chat.id.toString();
     const isGroup = msg.chat.type === "group" || msg.chat.type === "supergroup";
     const text = msg.text ? msg.text.trim() : (msg.caption ? msg.caption.trim() : "");
