@@ -393,6 +393,14 @@ function setupBotHandlers(botInstance, botName) {
                   return;
                 }
               }
+            } else if (botName === "Dizayner_Bot") {
+              if (isFinanceRequest && !isTextDesignRequest) {
+                await botInstance.sendMessage(chatId, `📊 <b>Men ijodiy Dizayner Agentman!</b>\n\nMoliyaviy hisobotlar, qarzdorliklar va jadvallar bilan ishlash uchun iltimos <b>Hisobchi Agent</b> botiga yozing: @desco_hisobchi_bot (yoki u qo'shilgan guruhda yozing).`, {
+                  parse_mode: "HTML",
+                  reply_to_message_id: msg.message_id
+                });
+                return;
+              }
             }
 
             // Agar Bosh Menejer bot bo'lsa va agentni ishga tushirish so'ralgan bo'lsa
@@ -461,19 +469,17 @@ function setupBotHandlers(botInstance, botName) {
 
             // Rasm yaratish/dizayn so'rovi (matnli) - faqat Dizayner Botda ishlaydi!
             if (botName === "Dizayner_Bot") {
-              const isTextDesignRequest = (lowerClean.includes("rasm") || 
+              const isTextDesignRequest = lowerClean.includes("rasm") || 
                                            lowerClean.includes("logo") || 
                                            lowerClean.includes("dizayn") || 
                                            lowerClean.includes("tasvir") || 
                                            lowerClean.includes("chiz") ||
                                            lowerClean.includes("picture") ||
-                                           lowerClean.includes("image")) && 
-                                          (lowerClean.includes("yarat") || 
-                                           lowerClean.includes("chiz") || 
-                                           lowerClean.includes("yasab") || 
-                                           lowerClean.includes("generate") || 
-                                           lowerClean.includes("create") ||
-                                           lowerClean.includes("qilib ber"));
+                                           lowerClean.includes("image") ||
+                                           lowerClean.includes("yarat") ||
+                                           lowerClean.includes("yasab") ||
+                                           lowerClean.includes("generate") ||
+                                           lowerClean.includes("create");
 
               if (isTextDesignRequest) {
                 const statusMsg = await botInstance.sendMessage(chatId, "🎨 <b>Dizayner Agent: Yangi reklama konsepsiyasi/logo yaratilmoqda...</b>", {
