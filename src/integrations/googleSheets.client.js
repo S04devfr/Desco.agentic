@@ -17,7 +17,8 @@ const ORDERS_RANGE = process.env.GOOGLE_SHEETS_ORDERS_RANGE || "'Buyurtmalar'!A4
 const CREDENTIALS_PATH = process.env.GOOGLE_SHEETS_CREDENTIALS_JSON;
 
 function isConfigured() {
-  return Boolean(SPREADSHEET_ID && (CREDENTIALS_PATH || process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING));
+  const creds = CREDENTIALS_PATH || process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING;
+  return Boolean(SPREADSHEET_ID && creds);
 }
 
 async function getSheetsClient() {
@@ -25,12 +26,12 @@ async function getSheetsClient() {
     scopes: ["https://www.googleapis.com/auth/spreadsheets"],
   };
 
-  const credsJson = process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING;
-  if (credsJson) {
+  const credsJson = process.env.GOOGLE_SHEETS_CREDENTIALS_JSON_STRING || CREDENTIALS_PATH;
+  if (credsJson && credsJson.trim().startsWith("{")) {
     try {
       authConfig.credentials = JSON.parse(credsJson);
     } catch (err) {
-      console.error("[getSheetsClient] GOOGLE_SHEETS_CREDENTIALS_JSON_STRING parslashda xato:", err.message);
+      console.error("[getSheetsClient] Google credentials JSON parslashda xato:", err.message);
     }
   } else {
     authConfig.keyFile = CREDENTIALS_PATH;
