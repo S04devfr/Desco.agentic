@@ -8,9 +8,9 @@ const { runRivojlantirish } = require("../agents/rivojlantirish/rivojlantirish.s
 const { runCeo } = require("../agents/ceo/ceo.service");
 const { resolveChatId, listActiveStaff } = require("../core/staffDirectory");
 
-const BOT_TOKEN_TRENER = process.env.TELEGRAM_BOT_TOKEN_TRENER;
-const BOT_TOKEN_QARZDORLIK = process.env.TELEGRAM_BOT_TOKEN_QARZDORLIK;
-const BOT_TOKEN_DIZAYNER = process.env.TELEGRAM_BOT_TOKEN_DIZAYNER;
+const BOT_TOKEN_TRENER = process.env.TELEGRAM_BOT_TOKEN_TRENER ? process.env.TELEGRAM_BOT_TOKEN_TRENER.trim() : undefined;
+const BOT_TOKEN_QARZDORLIK = process.env.TELEGRAM_BOT_TOKEN_QARZDORLIK ? process.env.TELEGRAM_BOT_TOKEN_QARZDORLIK.trim() : undefined;
+const BOT_TOKEN_DIZAYNER = process.env.TELEGRAM_BOT_TOKEN_DIZAYNER ? process.env.TELEGRAM_BOT_TOKEN_DIZAYNER.trim() : undefined;
 const CEO_PASSWORD = process.env.CEO_BOT_PASSWORD || "hunter123";
 let verifiedCeoChatId = process.env.TELEGRAM_CHAT_ID_CEO_REPORT || null;
 
