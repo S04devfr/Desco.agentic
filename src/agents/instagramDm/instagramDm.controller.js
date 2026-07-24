@@ -13,7 +13,7 @@ function verifyWebhookController(req, res) {
 
 /** POST /webhooks/instagram — kelgan DM'lar shu yerga tushadi */
 async function receiveMessageController(req, res) {
-  // Meta darhol 200 kutadi, biz asosiy ishni fon jarayonida bajaramiz.
+  console.log("📥 Instagram webhook qabul qilindi:", JSON.stringify(req.body, null, 2));
   res.sendStatus(200);
 
   try {
@@ -23,19 +23,26 @@ async function receiveMessageController(req, res) {
       for (const event of messaging) {
         const senderId = event.sender?.id;
         const text = event.message?.text;
-        if (!senderId || !text) continue;
+        if (!senderId || !text) {
+          console.log("ℹ️ Sender yoki text yo'q, o'tkazib yuborildi.");
+          continue;
+        }
 
+        console.log(`👤 Kelgan DM: Sender ID = ${senderId}, Matn = "${text}"`);
         const page = entry.id === process.env.THE_CHOY_PAGE_ID ? "the_choy" : "desco_premium";
         const conversationHistory = await getConversationHistory(page, senderId);
 
+        console.log(`🧠 AI javob tayyorlamoqda... (Oldingi xabarlar soni: ${conversationHistory.length})`);
         const result = await handleIncomingDm({
           conversationHistory,
           newMessage: text,
           page,
         });
 
+        console.log(`📤 Instagram'ga javob yuborilmoqda: "${result.reply_text}"`);
         await sendInstagramReply(senderId, result.reply_text);
         await appendToHistory(page, senderId, text, result.reply_text);
+        console.log("✅ Javob yuborildi va tarixga yozildi.");
       }
     }
   } catch (err) {
