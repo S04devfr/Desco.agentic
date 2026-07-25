@@ -197,47 +197,10 @@ function setupBotHandlers(botInstance, botName) {
         let processed = false;
 
         if (isOfficeGroup) {
-          // Office guruhida tasdiqlash uchun javobni tekshiramiz
-          if (msg.reply_to_message) {
-            const replyText = msg.reply_to_message.text || msg.reply_to_message.caption || "";
-            const orderData = parsePendingOrderMessage(replyText);
-            if (orderData) {
-              const lowerMsg = text.toLowerCase().trim();
-              const isConfirmation = lowerMsg.includes("qosh") || 
-                                     lowerMsg.includes("qo'sh") || 
-                                     lowerMsg.includes("yoz") || 
-                                     lowerMsg.includes("ok") || 
-                                     lowerMsg.includes("tasdiq") || 
-                                     lowerMsg.includes("da") ||
-                                     lowerMsg.includes("shakllantir") ||
-                                     lowerMsg.includes("add") ||
-                                     lowerMsg.includes("save");
-
-              if (isConfirmation) {
-                const { appendDebtRow } = require("./googleSheets.client");
-                const shouldClear = lowerMsg.includes("tozala") || 
-                                    lowerMsg.includes("boshidan") || 
-                                    lowerMsg.includes("o'chir") || 
-                                    lowerMsg.includes("ochir");
-                try {
-                  const newId = await appendDebtRow(orderData, shouldClear);
-                  const msgText = shouldClear 
-                    ? `🧹 <b>Jadval tozalandi va yangi buyurtma M-${newId} bo'lib boshidan Google Sheets-ga qo'shildi!</b>`
-                    : `✅ <b>M-${newId} raqamli buyurtma muvaffaqiyatli Google Sheets-ga qo'shildi!</b>`;
-                  
-                  await botInstance.sendMessage(chatId, msgText, {
-                    parse_mode: "HTML",
-                    reply_to_message_id: msg.message_id
-                  });
-                } catch (err) {
-                  await botInstance.sendMessage(chatId, `❌ Google Sheets-ga yozishda xatolik: ${err.message}`, {
-                    parse_mode: "HTML",
-                    reply_to_message_id: msg.message_id
-                  });
-                }
-                processed = true;
-              }
-            }
+          if (isSheetActionMessage(botName, text, msg)) {
+            processed = true;
+            const replyText = msg.reply_to_message ? (msg.reply_to_message.text || msg.reply_to_message.caption || "") : "";
+            await processOfficeGroupSheetAction(botInstance, chatId, msg, text, replyText);
           }
         } else {
           // Boshqa guruhlarda (Menejerlar/Buyurtmalar guruhi) buyurtmani tahlil qilamiz
@@ -513,7 +476,7 @@ function setupBotHandlers(botInstance, botName) {
             }
 
             // Aks holda oddiy savol tariqasida AI agentga yuboramiz
-            await handleAsk(botInstance, chatId, cleanText, msg.message_id);
+            await handleAsk(botInstance, chatId, cleanText, msg.message_id, botName);
           }
         }
       } catch (err) {
@@ -1404,6 +1367,250 @@ async function generateDalleImage(prompt) {
       const fallbackUrl = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&nologo=true&seed=${seed}`;
       return fallbackUrl;
     }
+  }
+}
+
+function isSheetActionMessage(botName, text, msg) {
+  if (botName !== "Qarzdorlik_Bot") return false;
+  if (!text) return false;
+  
+  const lowerMsg = text.toLowerCase().trim();
+  const isSheetCommand = lowerMsg.includes("qosh") || lowerMsg.includes("qo'sh") ||
+                         lowerMsg.includes("ochir") || lowerMsg.includes("o'chir") ||
+                         lowerMsg.includes("almashtir") || lowerMsg.includes("o'zgartir") ||
+                         lowerMsg.includes("o'zgartirish") || lowerMsg.includes("bekor qil") ||
+                         lowerMsg.includes("ok") || lowerMsg.includes("tasdiq") ||
+                         /\bM-\d+\b/i.test(text) ||
+                         /\b\d{9,12}\b/.test(text.replace(/[\s+-]/g, "")) ||
+                         /\b\d{2}\.\d{2}\.\d{4}\b/.test(text);
+
+  if (isSheetCommand) {
+    if (msg.reply_to_message) {
+      const replyText = msg.reply_to_message.text || msg.reply_to_message.caption || "";
+      const isRelevantReply = replyText.includes("Yangi Buyurtma Keldi") || replyText.includes("Tasdiqlash kutilmoqda") ||
+                              replyText.includes("raqamli buyurtma") || replyText.includes("Google Sheets-ga") ||
+                              /M-\d+/i.test(replyText);
+      if (isRelevantReply) return true;
+    }
+    if (/M-\d+/i.test(text)) return true;
+  }
+  
+  return false;
+}
+
+async function parseSheetActionWithClaude(text, replyText = "") {
+  const systemPrompt = `Sen Google Sheets jadvalidagi Buyurtmalar va Qarzdorlar varaqlarini tahrirlovchi buyruqlarni tahlil qiluvchi aqlli yordamchisan.
+Foydalanuvchi quyidagi xabarni yozdi:
+"${text}"
+
+Foydalanuvchi reply qilgan (javob yozgan) xabar matni (agar bo'lsa):
+"${replyText}"
+
+Jadval ustunlari:
+- № (mijozId)
+- sana (Sana)
+- ism (Mijoz Ismi)
+- telefon (Telefon)
+- shahar (Shahar)
+- jamiSumma (Jami Summa)
+- mahsulot (Mahsulot)
+- holat (Holat)
+- tolovHolati (Oxirgi Aloqa / tolovHolati)
+- keyingiTolovSanasi (Muddati / keyingiTolovSanasi)
+- masulMenejer (Mas'ul Menejer)
+
+Vazifang — foydalanuvchi bajarmoqchi bo'lgan amalni aniqlash:
+1. Yangi ma'lumotni jadvalga qo'shish (action = "ADD").
+2. Mavjud qatorni o'chirish (action = "DELETE").
+3. Mavjud qatorni o'zgartirish (action = "UPDATE").
+4. Hech qanday jadval amali bajarilmasligi kerak bo'lsa (action = "NONE").
+
+Qoidalar:
+- Agar foydalanuvchi "qo'sh", "qosh", "qo'shish", "yoz", "ok", "tasdiq", "tasdiqlayman" deb yozsa, action "ADD" bo'ladi.
+- Agar foydalanuvchi "o'chir", "ochir", "o'chirish", "bekor qil", "udalit" deb yozsa:
+  - Agar u allaqachon qo'shilgan buyurtma/qarzdor xabariga reply qilgan bo'lsa, xabardan "M-123" yoki "M123" kabi ID-ni topib id: "123" deb ol.
+  - Agar u shunchaki "M-12 ni o'chir" yoki "12-qatorni o'chir" deb yozgan bo'lsa, id: "12".
+  - Action "DELETE" bo'ladi.
+- Agar foydalanuvchi raqamni almashtirish, sanani o'zgartirish yoki boshqa o'zgarishni yozgan bo'lsa (masalan: "telefonini +998901112233 ga almashtir" yoki "sanasini 25.07.2026 ga o'zgartir" yoki reply qilib shunchaki yangi telefon/sana yozsa):
+  - ID-ni aniqla (reply qilingan xabardan yoki foydalanuvchi xabarining o'zidan).
+  - Yangi qiymatlarni updates obyektiga joyla.
+  - Telefon raqam kelsa, uni "telefon": "+998XXXXXXXXX" formatida saqla.
+  - Sana kelsa (masalan 25.07.2026), updates.sana yoki updates.keyingiTolovSanasi (muddati/qayta chiqish) sifatida aniqlab joyla.
+  - Summa o'zgarsa, updates.jamiSumma ga son ko'rinishida yoz.
+  - Action "UPDATE" bo'ladi.
+
+Javobni faqat va faqat quyidagi JSON formatda qaytar (boshqa hech qanday izoh yoki matn yozma, orqa fondagi \`\`\`json teglarni ham qo'shma):
+{
+  "action": "ADD" | "DELETE" | "UPDATE" | "NONE",
+  "sheet": "Buyurtmalar" | "Qarzdorlar", // Agar matnda qarzdorlik/qarzdor/moliya/nasiya haqida so'z ketgan bo'lsa "Qarzdorlar", aks holda default "Buyurtmalar".
+  "id": "123" (son yoki string ko'rinishidagi ID, №),
+  "updates": {
+    "sana": "DD.MM.YYYY",
+    "ism": "...",
+    "telefon": "...",
+    "shahar": "...",
+    "jamiSumma": 12345, // son ko'rinishida
+    "mahsulot": "...",
+    "holat": "...",
+    "keyingiTolovSanasi": "DD.MM.YYYY"
+  }
+}`;
+
+  const { json } = await callClaude(
+    systemPrompt,
+    JSON.stringify({ text, replyText }),
+    { expectJson: true, maxTokens: 800 }
+  );
+  return json;
+}
+
+async function processOfficeGroupSheetAction(botInstance, chatId, msg, text, replyText) {
+  const typingMsg = await botInstance.sendMessage(chatId, "⏳ <b>Google Sheets: So'rov tahlil qilinmoqda...</b>", {
+    parse_mode: "HTML",
+    reply_to_message_id: msg.message_id
+  });
+
+  try {
+    const { getOrdersSheetName, getQarzdorlikSheetName, appendRow, deleteRow, updateRow, readRows } = require("./googleSheets.client");
+    
+    // Call Claude to parse the action
+    const aiAction = await parseSheetActionWithClaude(text, replyText);
+    console.log("[AI Sheets Action Parser Results]:", aiAction);
+
+    if (!aiAction || aiAction.action === "NONE") {
+      await botInstance.editMessageText("❓ Noma'lum buyruq. Google Sheets ustida hech qanday amal bajarilmadi.", {
+        chat_id: chatId,
+        message_id: typingMsg.message_id
+      });
+      return;
+    }
+
+    const sheetName = aiAction.sheet === "Qarzdorlar" ? getQarzdorlikSheetName() : getOrdersSheetName();
+
+    if (aiAction.action === "ADD") {
+      let orderData = parsePendingOrderMessage(replyText);
+      if (!orderData) {
+        orderData = {
+          ism: aiAction.updates?.ism || "Noma'lum",
+          telefon: aiAction.updates?.telefon || "",
+          shahar: aiAction.updates?.shahar || "",
+          jamiSumma: aiAction.updates?.jamiSumma || "",
+          mahsulot: aiAction.updates?.mahsulot || "",
+          keyingiTolovSanasi: aiAction.updates?.keyingiTolovSanasi || "",
+          sana: new Date().toLocaleDateString("ru-RU"),
+          holat: "yangi"
+        };
+      }
+
+      if (aiAction.updates) {
+        Object.keys(aiAction.updates).forEach(key => {
+          if (aiAction.updates[key]) {
+            orderData[key] = aiAction.updates[key];
+          }
+        });
+      }
+
+      orderData.masulMenejer = msg.from ? (msg.from.first_name || msg.from.username) : "Guruh";
+
+      const newId = await appendRow(sheetName, orderData);
+      
+      const resText = `✅ <b>M-${newId} raqamli buyurtma muvaffaqiyatli "${sheetName}" varag'iga qo'shildi!</b>\n\n` +
+                      `👤 <b>Mijoz:</b> ${orderData.ism}\n` +
+                      `📞 <b>Telefon:</b> ${orderData.telefon}\n` +
+                      `💰 <b>Summa:</b> ${orderData.jamiSumma} so'm\n` +
+                      `⏳ <b>Muddati:</b> ${orderData.keyingiTolovSanasi}`;
+                      
+      await botInstance.editMessageText(resText, {
+        chat_id: chatId,
+        message_id: typingMsg.message_id,
+        parse_mode: "HTML"
+      });
+      
+    } else if (aiAction.action === "DELETE") {
+      if (!aiAction.id) {
+        throw new Error("O'chirish uchun buyurtma/mijoz ID raqami aniqlanmadi (masalan: M-12).");
+      }
+      
+      const cleanId = aiAction.id.toString().replace(/M-/i, "").trim();
+      await deleteRow(sheetName, cleanId);
+      
+      await botInstance.editMessageText(`❌ <b>M-${cleanId} raqamli qator "${sheetName}" varag'idan butunlay o'chirildi!</b>`, {
+        chat_id: chatId,
+        message_id: typingMsg.message_id,
+        parse_mode: "HTML"
+      });
+
+    } else if (aiAction.action === "UPDATE") {
+      if (!aiAction.id) {
+        throw new Error("O'zgartirish uchun buyurtma/mijoz ID raqami aniqlanmadi (masalan: M-12).");
+      }
+      
+      const isPendingReply = replyText.includes("Yangi Buyurtma Keldi") || replyText.includes("Tasdiqlash kutilmoqda");
+      if (isPendingReply && msg.reply_to_message) {
+        const replyMsgId = msg.reply_to_message.message_id;
+        const cachedOrder = pendingOrders[replyMsgId];
+        if (cachedOrder && aiAction.updates) {
+          Object.keys(aiAction.updates).forEach(key => {
+            if (aiAction.updates[key]) {
+              cachedOrder[key] = aiAction.updates[key];
+            }
+          });
+          
+          const textToShow = `📦 <b>Yangi Buyurtma Keldi (Tahrirlandi - Tasdiqlash kutilmoqda):</b>\n\n` +
+                             `👤 <b>Mijoz:</b> ${cachedOrder.ism}\n` +
+                             `📞 <b>Telefon:</b> ${cachedOrder.telefon}\n` +
+                             `📍 <b>Shahar:</b> ${cachedOrder.shahar}\n` +
+                             `💰 <b>Summa:</b> ${cachedOrder.jamiSumma} so'm\n` +
+                             `📦 <b>Mahsulot:</b> ${cachedOrder.mahsulot}\n` +
+                             `⏳ <b>Muddati:</b> ${cachedOrder.keyingiTolovSanasi}\n\n` +
+                             `<i>Ushbu buyurtmani Google Sheets-ga qo'shish uchun ushbu xabarga reply qilib <b>"qosh"</b> deb yozing.</i>`;
+                             
+          await botInstance.editMessageText(textToShow, {
+            chat_id: chatId,
+            message_id: replyMsgId,
+            parse_mode: "HTML"
+          });
+          
+          await botInstance.editMessageText("✏️ <b>Kutilayotgan buyurtma ma'lumotlari tahrirlandi!</b> Tasdiqlash uchun endi \"qosh\" deb yozishingiz mumkin.", {
+            chat_id: chatId,
+            message_id: typingMsg.message_id,
+            parse_mode: "HTML"
+          });
+          return;
+        }
+      }
+
+      const cleanId = aiAction.id.toString().replace(/M-/i, "").trim();
+      
+      const rows = await readRows(sheetName);
+      const originalRow = rows.find(r => r.mijozId && r.mijozId.toString().trim() === cleanId);
+      if (!originalRow) {
+        throw new Error(`M-${cleanId} topilmadi.`);
+      }
+
+      await updateRow(sheetName, cleanId, aiAction.updates);
+      
+      let updateReport = `✏️ <b>M-${cleanId} qatori ma'lumotlari muvaffaqiyatli o'zgartirildi ("${sheetName}"):</b>\n\n`;
+      Object.keys(aiAction.updates).forEach(key => {
+        if (aiAction.updates[key]) {
+          updateReport += `• <b>${key}:</b> <s>${originalRow[key] || 'bo\'sh'}</s> ➡️ <b>${aiAction.updates[key]}</b>\n`;
+        }
+      });
+      
+      await botInstance.editMessageText(updateReport, {
+        chat_id: chatId,
+        message_id: typingMsg.message_id,
+        parse_mode: "HTML"
+      });
+    }
+
+  } catch (err) {
+    console.error("[processOfficeGroupSheetAction Error]", err);
+    await botInstance.editMessageText(`❌ <b>Xatolik yuz berdi:</b>\n<code>${err.message}</code>`, {
+      chat_id: chatId,
+      message_id: typingMsg.message_id,
+      parse_mode: "HTML"
+    });
   }
 }
 

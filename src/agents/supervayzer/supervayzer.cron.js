@@ -8,10 +8,14 @@ function scheduleSupervayzer() {
     console.log("[Supervayzer] ishga tushdi:", new Date().toISOString());
     try {
       await runSupervayzer();
-      // Supervayzer tugagach, darhol Trener'ni ham ishga tushiramiz (event-driven zanjir)
-      await runTrener();
     } catch (err) {
       console.error("[Supervayzer cron xato]", err.message);
+    }
+    try {
+      // Supervayzer tugagach (yoki xato bergan taqdirda ham), Trener'ni ishga tushiramiz
+      await runTrener();
+    } catch (err) {
+      console.error("[Trener cron xato]", err.message);
     }
   });
 }

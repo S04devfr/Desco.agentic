@@ -55,7 +55,176 @@ const COLUMNS = [
   "masulMenejer",           // K: (Optional / Column K)
 ];
 
-async function readDebtRows() {
+function getQarzdorlikSheetName() {
+  const range = process.env.GOOGLE_SHEETS_RANGE || "Qarzdorlik!A2:K";
+  const match = range.match(/'?([^'!]+)'?!/);
+  return match ? match[1].trim() : "Qarzdorlik";
+}
+
+function getOrdersSheetName() {
+  const range = process.env.GOOGLE_SHEETS_ORDERS_RANGE || "'Buyurtmalar'!A4:K";
+  const match = range.match(/'?([^'!]+)'?!/);
+  return match ? match[1].trim() : "Buyurtmalar";
+}
+
+async function getSheetId(sheets, spreadsheetId, sheetName) {
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId: spreadsheetId,
+  });
+  const normalizedTarget = sheetName.replace(/'/g, "").trim();
+  const sheet = meta.data.sheets.find(s => s.properties.title.replace(/'/g, "").trim() === normalizedTarget);
+  if (!sheet) {
+    throw new Error(`Sheet with name "${sheetName}" not found.`);
+  }
+  return sheet.properties.sheetId;
+}
+
+async function formatSheet(sheetName) {
+  if (!isConfigured()) return;
+  const sheets = await getSheetsClient();
+  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, sheetName);
+
+  const requests = [];
+
+  // 1. Set font family (Arial) and size for the entire range (A1:K1000)
+  requests.push({
+    repeatCell: {
+      range: {
+        sheetId: sheetId,
+        startRowIndex: 0,
+        endRowIndex: 1000,
+        startColumnIndex: 0,
+        endColumnIndex: 11
+      },
+      cell: {
+        userEnteredFormat: {
+          textFormat: {
+            fontFamily: "Arial",
+            fontSize: 10
+          }
+        }
+      },
+      fields: "userEnteredFormat.textFormat"
+    }
+  });
+
+  // 2. Format header row (Row 3, 0-indexed index 2)
+  // Background: Dark Slate #1e293b, Text: White, Bold, Centered, Middle aligned, Wrap
+  requests.push({
+    repeatCell: {
+      range: {
+        sheetId: sheetId,
+        startRowIndex: 2,
+        endRowIndex: 3,
+        startColumnIndex: 0,
+        endColumnIndex: 11
+      },
+      cell: {
+        userEnteredFormat: {
+          backgroundColor: { red: 0.12, green: 0.16, blue: 0.23 },
+          textFormat: {
+            foregroundColor: { red: 1.0, green: 1.0, blue: 1.0 },
+            bold: true,
+            fontSize: 10,
+            fontFamily: "Arial"
+          },
+          horizontalAlignment: "CENTER",
+          verticalAlignment: "MIDDLE",
+          wrapStrategy: "WRAP"
+        }
+      },
+      fields: "userEnteredFormat(backgroundColor,textFormat,horizontalAlignment,verticalAlignment,wrapStrategy)"
+    }
+  });
+
+  // 3. Set borders for the grid (A3:K1000)
+  const thinBorder = {
+    style: "SOLID",
+    color: { red: 0.8, green: 0.8, blue: 0.8 }
+  };
+  requests.push({
+    updateBorders: {
+      range: {
+        sheetId: sheetId,
+        startRowIndex: 2,
+        endRowIndex: 1000,
+        startColumnIndex: 0,
+        endColumnIndex: 11
+      },
+      top: thinBorder,
+      bottom: thinBorder,
+      left: thinBorder,
+      right: thinBorder,
+      innerHorizontal: thinBorder,
+      innerVertical: thinBorder
+    }
+  });
+
+  // 4. Set alignments and formats per column for data rows (Row 4 to 1000, index 3 onwards)
+  const columnsAlignment = [
+    { col: 0, align: "CENTER" }, // A
+    { col: 1, align: "CENTER" }, // B
+    { col: 2, align: "LEFT" },   // C
+    { col: 3, align: "CENTER" }, // D
+    { col: 4, align: "LEFT" },   // E
+    { col: 5, align: "RIGHT", format: "#,##0" }, // F
+    { col: 6, align: "LEFT", wrap: "WRAP" },   // G
+    { col: 7, align: "CENTER" }, // H
+    { col: 8, align: "CENTER" }, // I
+    { col: 9, align: "CENTER" }, // J
+    { col: 10, align: "CENTER" } // K
+  ];
+
+  for (const colDef of columnsAlignment) {
+    const cellFormat = {
+      horizontalAlignment: colDef.align,
+      verticalAlignment: "MIDDLE"
+    };
+    if (colDef.wrap) {
+      cellFormat.wrapStrategy = colDef.wrap;
+    }
+    if (colDef.format) {
+      cellFormat.numberFormat = {
+        type: "NUMBER",
+        pattern: colDef.format
+      };
+    }
+    requests.push({
+      repeatCell: {
+        range: {
+          sheetId: sheetId,
+          startRowIndex: 3,
+          endRowIndex: 1000,
+          startColumnIndex: colDef.col,
+          endColumnIndex: colDef.col + 1
+        },
+        cell: {
+          userEnteredFormat: cellFormat
+        },
+        fields: `userEnteredFormat(${colDef.format ? 'numberFormat,' : ''}${colDef.wrap ? 'wrapStrategy,' : ''}horizontalAlignment,verticalAlignment)`
+      }
+    });
+  }
+
+  // 5. Auto resize column widths for columns A to K
+  requests.push({
+    autoResizeDimensions: {
+      dimensions: {
+        sheetId: sheetId,
+        dimension: "COLUMNS",
+        startIndex: 0,
+        endIndex: 11
+      }
+    }
+  });
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: { requests }
+  });
+}
+
+async function readRows(sheetName) {
   const { updateAgentAction } = require("../core/logger");
   updateAgentAction("📄 Sheets yangilanmoqda");
   if (!isConfigured()) {
@@ -64,35 +233,27 @@ async function readDebtRows() {
   const sheets = await getSheetsClient();
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: RANGE,
+    range: `'${sheetName}'!A4:K`,
   });
   const rows = res.data.values || [];
   return rows.map((row, idx) => {
-    const obj = { _rowIndex: idx + 4 }; // +4: data starts from A4
+    const obj = { _rowIndex: idx + 4 };
     COLUMNS.forEach((col, i) => (obj[col] = row[i] ? row[i].trim() : ""));
     return obj;
   });
 }
 
-/**
- * @param {number} rowIndex - Row index in Google Sheets
- * @param {{eslatmaSoni: number, oxirgiEslatmaSanasi: string}} updates
- */
+async function readDebtRows() {
+  const sheetName = getQarzdorlikSheetName();
+  return readRows(sheetName);
+}
+
 async function updateReminderCount(rowIndex, updates) {
-  // Eslatma hisobi ma'lumotlar bazasida (DebtorReminder modelida) yuritilishi sababli,
-  // va foydalanuvchining jadvali tuzilishini buzib qo'ymaslik uchun, bu yozish funksiyasi
-  // o'chirildi (no-op). Bu jadvalni 100% xavfsiz (faqat o'qiladigan) saqlaydi.
   console.log(`[GoogleSheets Client] Eslatma yozilmadi (baza orqali boshqariladi): row=${rowIndex}`, updates);
   return;
 }
 
-/**
- * Yangi buyurtmani Google Sheets jadvalining oxiriga yozadi.
- *
- * @param {object} orderData
- * @returns {Promise<number>} - yangi qo'shilgan buyurtma ID si (№)
- */
-async function appendDebtRow(orderData, clearFirst = false) {
+async function appendRow(sheetName, orderData, clearFirst = false) {
   const { updateAgentAction } = require("../core/logger");
   updateAgentAction("📄 Sheets yangilanmoqda");
   if (!isConfigured()) {
@@ -106,19 +267,19 @@ async function appendDebtRow(orderData, clearFirst = false) {
     try {
       await sheets.spreadsheets.values.clear({
         spreadsheetId: SPREADSHEET_ID,
-        range: "'Buyurtmalar'!A4:K1000",
+        range: `'${sheetName}'!A4:K1000`,
       });
-      console.log("[GoogleSheets] Buyurtmalar varag'i A4:K1000 tozalandi.");
+      console.log(`[GoogleSheets] Varag'i A4:K1000 tozalandi: ${sheetName}`);
     } catch (clearErr) {
       console.warn("Jadvalni tozalashda xatolik:", clearErr.message);
     }
   }
   
-  // 1. A3:K3 da sarlavhalar (headers) borligini ta'minlaymiz
+  // 1. Sarlavhalar borligini tekshiramiz
   try {
     const headerRes = await sheets.spreadsheets.values.get({
       spreadsheetId: SPREADSHEET_ID,
-      range: "'Buyurtmalar'!A3:K3",
+      range: `'${sheetName}'!A3:K3`,
     });
     const headerRows = headerRes.data.values || [];
     if (headerRows.length === 0 || !headerRows[0][0]) {
@@ -137,7 +298,7 @@ async function appendDebtRow(orderData, clearFirst = false) {
       ];
       await sheets.spreadsheets.values.update({
         spreadsheetId: SPREADSHEET_ID,
-        range: "'Buyurtmalar'!A3:K3",
+        range: `'${sheetName}'!A3:K3`,
         valueInputOption: "RAW",
         requestBody: {
           values: [headers]
@@ -148,14 +309,13 @@ async function appendDebtRow(orderData, clearFirst = false) {
     console.warn("Sarlavhalarni tekshirishda xato:", err.message);
   }
 
-  // 2. Oxirgi tartib raqam va yangi qator indeksini aniqlash uchun jadvalni o'qiymiz
+  // 2. Oxirgi ID ni aniqlaymiz
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: ORDERS_RANGE,
+    range: `'${sheetName}'!A4:K`,
   });
   
   const rawRows = res.data.values || [];
-  // Faqat haqiqiy ma'lumotga ega qatorlarni filtrlaymiz (Column A to'la bo'lgan qatorlar)
   const validRows = rawRows.filter(r => r && r.length > 0 && r[0] && r[0].trim() !== "");
   
   let nextIdNum = 1;
@@ -168,35 +328,153 @@ async function appendDebtRow(orderData, clearFirst = false) {
     }
   }
 
+  // Jami summani son ko'rinishida yozish
+  let parsedSum = orderData.jamiSumma;
+  if (typeof parsedSum === "string") {
+    parsedSum = parsedSum.replace(/so['`’‘]m|som|sum|[\s,.]/gi, "");
+    const parsedNum = parseFloat(parsedSum);
+    if (!isNaN(parsedNum)) {
+      parsedSum = parsedNum;
+    }
+  }
+
   // 3. Qator ma'lumotlarini yig'amiz
   const newRow = [
-    nextIdNum.toString(),               // A: №
+    nextIdNum,                          // A: №
     orderData.sana || "",               // B: Sana
     orderData.ism || "",                // C: Mijoz Ismi
     orderData.telefon || "",            // D: Telefon
     orderData.shahar || "",             // E: Shahar
-    orderData.jamiSumma || "",          // F: Jami Summa
+    parsedSum || "",                    // F: Jami Summa
     orderData.mahsulot || "",           // G: Mahsulot
     orderData.holat || "yangi",         // H: Holati
-    "",                                 // I: Oxirgi Aloqa
+    orderData.tolovHolati || "",        // I: Oxirgi Aloqa / tolovHolati
     orderData.keyingiTolovSanasi || "", // J: Muddati (Qayta chiqish)
     orderData.masulMenejer || ""        // K: Mas'ul menejer
   ];
 
-  // 4. Ma'lumotlarni aniq o'z qatoriga yo'naltiramiz (hech qanday siljish bo'lmaydi)
+  // 4. Ma'lumotlarni yozamiz
   const targetRowIndex = validRows.length + 4;
-  const targetRange = `'Buyurtmalar'!A${targetRowIndex}:K${targetRowIndex}`;
+  const targetRange = `'${sheetName}'!A${targetRowIndex}:K${targetRowIndex}`;
 
   await sheets.spreadsheets.values.update({
     spreadsheetId: SPREADSHEET_ID,
     range: targetRange,
-    valueInputOption: "RAW",
+    valueInputOption: "USER_ENTERED",
     requestBody: {
       values: [newRow]
     }
   });
 
+  // 5. Jadvalni chiroyli formatlaymiz
+  try {
+    await formatSheet(sheetName);
+  } catch (fmtErr) {
+    console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
+  }
+
   return nextIdNum;
+}
+
+async function appendDebtRow(orderData, clearFirst = false) {
+  const sheetName = getOrdersSheetName();
+  return appendRow(sheetName, orderData, clearFirst);
+}
+
+async function deleteRow(sheetName, id) {
+  if (!isConfigured()) return false;
+  const sheets = await getSheetsClient();
+  const rows = await readRows(sheetName);
+  
+  const targetRow = rows.find(r => r.mijozId && r.mijozId.toString().trim() === id.toString().trim());
+  if (!targetRow) {
+    throw new Error(`ID ${id} bo'lgan qator "${sheetName}" jadvalidan topilmadi.`);
+  }
+
+  const rowIndex = targetRow._rowIndex;
+  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, sheetName);
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [
+        {
+          deleteDimension: {
+            range: {
+              sheetId: sheetId,
+              dimension: "ROWS",
+              startIndex: rowIndex - 1,
+              endIndex: rowIndex
+            }
+          }
+        }
+      ]
+    }
+  });
+
+  try {
+    await formatSheet(sheetName);
+  } catch (fmtErr) {
+    console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
+  }
+
+  return true;
+}
+
+async function updateRow(sheetName, id, updates) {
+  if (!isConfigured()) return false;
+  const sheets = await getSheetsClient();
+  const rows = await readRows(sheetName);
+
+  const targetRow = rows.find(r => r.mijozId && r.mijozId.toString().trim() === id.toString().trim());
+  if (!targetRow) {
+    throw new Error(`ID ${id} bo'lgan qator "${sheetName}" jadvalidan topilmadi.`);
+  }
+
+  const rowIndex = targetRow._rowIndex;
+  const updatedRowData = { ...targetRow, ...updates };
+
+  if (updates.jamiSumma) {
+    let parsedSum = updates.jamiSumma;
+    if (typeof parsedSum === "string") {
+      parsedSum = parsedSum.replace(/so['`’‘]m|som|sum|[\s,.]/gi, "");
+      const parsedNum = parseFloat(parsedSum);
+      if (!isNaN(parsedNum)) {
+        updatedRowData.jamiSumma = parsedNum;
+      }
+    }
+  }
+
+  const newRowArray = [
+    updatedRowData.mijozId || id,
+    updatedRowData.sana || "",
+    updatedRowData.ism || "",
+    updatedRowData.telefon || "",
+    updatedRowData.shahar || "",
+    updatedRowData.jamiSumma || "",
+    updatedRowData.mahsulot || "",
+    updatedRowData.holat || "yangi",
+    updatedRowData.tolovHolati || "",
+    updatedRowData.keyingiTolovSanasi || "",
+    updatedRowData.masulMenejer || ""
+  ];
+
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `'${sheetName}'!A${rowIndex}:K${rowIndex}`,
+    valueInputOption: "USER_ENTERED",
+    requestBody: {
+      values: [newRowArray]
+    }
+  });
+
+  try {
+    await formatSheet(sheetName);
+  } catch (fmtErr) {
+    console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
+  }
+
+  return true;
 }
 
 function mockRows() {
@@ -235,4 +513,16 @@ function mockRows() {
   ];
 }
 
-module.exports = { readDebtRows, updateReminderCount, appendDebtRow, isConfigured };
+module.exports = {
+  readDebtRows,
+  updateReminderCount,
+  appendDebtRow,
+  isConfigured,
+  readRows,
+  appendRow,
+  deleteRow,
+  updateRow,
+  formatSheet,
+  getQarzdorlikSheetName,
+  getOrdersSheetName
+};
