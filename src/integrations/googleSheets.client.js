@@ -55,24 +55,54 @@ const COLUMNS = [
   "masulMenejer",           // K: (Optional / Column K)
 ];
 
+function cleanSheetName(rawRange) {
+  if (!rawRange) return "";
+  let cleaned = rawRange.replace(/^["']|["']$/g, "").trim();
+  const match = cleaned.match(/^'?(.*?)'?(?:\s*!\s*.*)?$/);
+  return match ? match[1].trim() : cleaned;
+}
+
 function getQarzdorlikSheetName() {
-  const range = process.env.GOOGLE_SHEETS_RANGE || "Qarzdorlik!A2:K";
-  const match = range.match(/'?([^'!]+)'?!/);
-  return match ? match[1].trim() : "Qarzdorlik";
+  return cleanSheetName(process.env.GOOGLE_SHEETS_RANGE) || "Qarzdorlik";
 }
 
 function getOrdersSheetName() {
-  const range = process.env.GOOGLE_SHEETS_ORDERS_RANGE || "'Buyurtmalar'!A4:K";
-  const match = range.match(/'?([^'!]+)'?!/);
-  return match ? match[1].trim() : "Buyurtmalar";
+  return cleanSheetName(process.env.GOOGLE_SHEETS_ORDERS_RANGE) || "Buyurtmalar";
+}
+
+let resolvedSheetNames = {};
+
+async function getResolvedSheetName(sheets, spreadsheetId, baseName) {
+  if (resolvedSheetNames[baseName]) {
+    return resolvedSheetNames[baseName];
+  }
+  try {
+    const meta = await sheets.spreadsheets.get({
+      spreadsheetId: spreadsheetId,
+    });
+    const normalizedTarget = baseName.toLowerCase().replace(/['"!\s]/g, "").trim();
+    const found = meta.data.sheets.find(s => {
+      const title = s.properties.title.toLowerCase().replace(/['"!\s]/g, "").trim();
+      return title === normalizedTarget || title.includes(normalizedTarget) || normalizedTarget.includes(title);
+    });
+    if (found) {
+      resolvedSheetNames[baseName] = found.properties.title;
+      console.log(`[GoogleSheets] Resolved "${baseName}" to actual tab title "${found.properties.title}"`);
+      return found.properties.title;
+    }
+  } catch (err) {
+    console.warn(`[GoogleSheets] Failed to resolve sheet name "${baseName}":`, err.message);
+  }
+  return baseName; // fallback
 }
 
 async function getSheetId(sheets, spreadsheetId, sheetName) {
+  const actualSheetName = await getResolvedSheetName(sheets, spreadsheetId, sheetName);
   const meta = await sheets.spreadsheets.get({
     spreadsheetId: spreadsheetId,
   });
-  const normalizedTarget = sheetName.replace(/'/g, "").trim();
-  const sheet = meta.data.sheets.find(s => s.properties.title.replace(/'/g, "").trim() === normalizedTarget);
+  const normalizedTarget = actualSheetName.toLowerCase().replace(/['"!\s]/g, "").trim();
+  const sheet = meta.data.sheets.find(s => s.properties.title.toLowerCase().replace(/['"!\s]/g, "").trim() === normalizedTarget);
   if (!sheet) {
     throw new Error(`Sheet with name "${sheetName}" not found.`);
   }
@@ -82,7 +112,8 @@ async function getSheetId(sheets, spreadsheetId, sheetName) {
 async function formatSheet(sheetName) {
   if (!isConfigured()) return;
   const sheets = await getSheetsClient();
-  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, sheetName);
+  const actualSheetName = await getResolvedSheetName(sheets, SPREADSHEET_ID, sheetName);
+  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, actualSheetName);
 
   const requests = [];
 
@@ -231,9 +262,10 @@ async function readRows(sheetName) {
     return mockRows();
   }
   const sheets = await getSheetsClient();
+  const actualSheetName = await getResolvedSheetName(sheets, SPREADSHEET_ID, sheetName);
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: `'${sheetName}'!A4:K`,
+    range: `'${actualSheetName}'!A4:K`,
   });
   const rows = res.data.values || [];
   return rows.map((row, idx) => {
@@ -262,14 +294,15 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
   }
   
   const sheets = await getSheetsClient();
+  const actualSheetName = await getResolvedSheetName(sheets, SPREADSHEET_ID, sheetName);
 
   if (clearFirst) {
     try {
       await sheets.spreadsheets.values.clear({
         spreadsheetId: SPREADSHEET_ID,
-        range: `'${sheetName}'!A4:K1000`,
+        range: `'${actualSheetName}'!A4:K1000`,
       });
-      console.log(`[GoogleSheets] Varag'i A4:K1000 tozalandi: ${sheetName}`);
+      console.log(`[GoogleSheets] Varag'i A4:K1000 tozalandi: ${actualSheetName}`);
     } catch (clearErr) {
       console.warn("Jadvalni tozalashda xatolik:", clearErr.message);
     }
@@ -279,7 +312,7 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
   try {
     const headerRes = await sheets.spreadsheets.values.get({
       spreadsheetId: SPREADSHEET_ID,
-      range: `'${sheetName}'!A3:K3`,
+      range: `'${actualSheetName}'!A3:K3`,
     });
     const headerRows = headerRes.data.values || [];
     if (headerRows.length === 0 || !headerRows[0][0]) {
@@ -298,7 +331,7 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
       ];
       await sheets.spreadsheets.values.update({
         spreadsheetId: SPREADSHEET_ID,
-        range: `'${sheetName}'!A3:K3`,
+        range: `'${actualSheetName}'!A3:K3`,
         valueInputOption: "RAW",
         requestBody: {
           values: [headers]
@@ -312,7 +345,7 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
   // 2. Oxirgi ID ni aniqlaymiz
   const res = await sheets.spreadsheets.values.get({
     spreadsheetId: SPREADSHEET_ID,
-    range: `'${sheetName}'!A4:K`,
+    range: `'${actualSheetName}'!A4:K`,
   });
   
   const rawRows = res.data.values || [];
@@ -355,7 +388,7 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
 
   // 4. Ma'lumotlarni yozamiz
   const targetRowIndex = validRows.length + 4;
-  const targetRange = `'${sheetName}'!A${targetRowIndex}:K${targetRowIndex}`;
+  const targetRange = `'${actualSheetName}'!A${targetRowIndex}:K${targetRowIndex}`;
 
   await sheets.spreadsheets.values.update({
     spreadsheetId: SPREADSHEET_ID,
@@ -368,7 +401,7 @@ async function appendRow(sheetName, orderData, clearFirst = false) {
 
   // 5. Jadvalni chiroyli formatlaymiz
   try {
-    await formatSheet(sheetName);
+    await formatSheet(actualSheetName);
   } catch (fmtErr) {
     console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
   }
@@ -384,15 +417,16 @@ async function appendDebtRow(orderData, clearFirst = false) {
 async function deleteRow(sheetName, id) {
   if (!isConfigured()) return false;
   const sheets = await getSheetsClient();
-  const rows = await readRows(sheetName);
+  const actualSheetName = await getResolvedSheetName(sheets, SPREADSHEET_ID, sheetName);
+  const rows = await readRows(actualSheetName);
   
   const targetRow = rows.find(r => r.mijozId && r.mijozId.toString().trim() === id.toString().trim());
   if (!targetRow) {
-    throw new Error(`ID ${id} bo'lgan qator "${sheetName}" jadvalidan topilmadi.`);
+    throw new Error(`ID ${id} bo'lgan qator "${actualSheetName}" jadvalidan topilmadi.`);
   }
 
   const rowIndex = targetRow._rowIndex;
-  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, sheetName);
+  const sheetId = await getSheetId(sheets, SPREADSHEET_ID, actualSheetName);
 
   await sheets.spreadsheets.batchUpdate({
     spreadsheetId: SPREADSHEET_ID,
@@ -413,7 +447,7 @@ async function deleteRow(sheetName, id) {
   });
 
   try {
-    await formatSheet(sheetName);
+    await formatSheet(actualSheetName);
   } catch (fmtErr) {
     console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
   }
@@ -424,11 +458,12 @@ async function deleteRow(sheetName, id) {
 async function updateRow(sheetName, id, updates) {
   if (!isConfigured()) return false;
   const sheets = await getSheetsClient();
-  const rows = await readRows(sheetName);
+  const actualSheetName = await getResolvedSheetName(sheets, SPREADSHEET_ID, sheetName);
+  const rows = await readRows(actualSheetName);
 
   const targetRow = rows.find(r => r.mijozId && r.mijozId.toString().trim() === id.toString().trim());
   if (!targetRow) {
-    throw new Error(`ID ${id} bo'lgan qator "${sheetName}" jadvalidan topilmadi.`);
+    throw new Error(`ID ${id} bo'lgan qator "${actualSheetName}" jadvalidan topilmadi.`);
   }
 
   const rowIndex = targetRow._rowIndex;
@@ -461,7 +496,7 @@ async function updateRow(sheetName, id, updates) {
 
   await sheets.spreadsheets.values.update({
     spreadsheetId: SPREADSHEET_ID,
-    range: `'${sheetName}'!A${rowIndex}:K${rowIndex}`,
+    range: `'${actualSheetName}'!A${rowIndex}:K${rowIndex}`,
     valueInputOption: "USER_ENTERED",
     requestBody: {
       values: [newRowArray]
@@ -469,7 +504,7 @@ async function updateRow(sheetName, id, updates) {
   });
 
   try {
-    await formatSheet(sheetName);
+    await formatSheet(actualSheetName);
   } catch (fmtErr) {
     console.warn("Jadvalni formatlashda xatolik:", fmtErr.message);
   }
