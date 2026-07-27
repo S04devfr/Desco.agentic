@@ -500,6 +500,21 @@ function setupBotHandlers(botInstance, botName) {
       return;
     }
 
+    // 1.1. Boshlang'ich start yoki yordam buyruqlari (har doim ochiq)
+    const lowerText = text.toLowerCase();
+    if (lowerText === "/start" || lowerText === "/help") {
+      if (chatId !== verifiedCeoChatId && msg.chat.type === "private") {
+        let helpText = `👋 <b>Assalomu alaykum! Men Desco AI Boshqaruv botiman.</b>\n\n`;
+        helpText += `🔒 <b>Tizim himoyalangan.</b>\n\nBotdan to'liq foydalanish va buyruqlarni yuborish uchun tizimga kiring:\n`;
+        helpText += `➡️ <code>/login &lt;parol&gt;</code> buyrug'ini yuboring (Masalan: <code>/login hunter123</code>).`;
+        await botInstance.sendMessage(chatId, helpText, { parse_mode: "HTML" });
+        return;
+      }
+      // Agar tizimga kirgan bo'lsa yoki guruh bo'lsa, oddiy yordamni ko'rsatamiz
+      await sendHelp(botInstance, chatId, botName);
+      return;
+    }
+
     // 2. Ruxsat tekshiruvi (faqat tasdiqlangan CEO va faqat shaxsiy chatda)
     if (chatId !== verifiedCeoChatId) {
       if (msg.chat.type === "private") {
@@ -517,11 +532,6 @@ function setupBotHandlers(botInstance, botName) {
 
     try {
       switch (command) {
-        case "/start":
-        case "/help":
-          await sendHelp(botInstance, chatId, botName);
-          break;
-
         case "/status":
           await handleStatus(botInstance, chatId);
           break;
