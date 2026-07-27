@@ -20,12 +20,16 @@ function verifyWebhook(query) {
   return { ok: false };
 }
 
-async function sendInstagramReply(recipientId, text) {
-  if (!PAGE_TOKEN) {
-    console.log("[MOCK Instagram] Yuborilishi kerak edi:", { recipientId, text });
+async function sendInstagramReply(recipientId, text, page = "desco_premium") {
+  const token = page === "the_choy"
+    ? (process.env.INSTAGRAM_META_PAGE_TOKEN_THE_CHOY || process.env.INSTAGRAM_META_PAGE_TOKEN)
+    : (process.env.INSTAGRAM_META_PAGE_TOKEN_DESCO_PREMIUM || process.env.INSTAGRAM_META_PAGE_TOKEN);
+
+  if (!token) {
+    console.log(`[MOCK Instagram - ${page}] Yuborilishi kerak edi:`, { recipientId, text });
     return { mocked: true };
   }
-  const res = await fetch(`${GRAPH_URL}?access_token=${PAGE_TOKEN}`, {
+  const res = await fetch(`${GRAPH_URL}?access_token=${token}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({

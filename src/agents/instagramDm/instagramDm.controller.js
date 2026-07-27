@@ -40,7 +40,7 @@ async function receiveMessageController(req, res) {
         });
 
         console.log(`📤 Instagram'ga javob yuborilmoqda: "${result.reply_text}"`);
-        await sendInstagramReply(senderId, result.reply_text);
+        await sendInstagramReply(senderId, result.reply_text, page);
         await appendToHistory(page, senderId, text, result.reply_text);
         console.log("✅ Javob yuborildi va tarixga yozildi.");
       }

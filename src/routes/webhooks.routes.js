@@ -1,6 +1,8 @@
 const express = require("express");
 const router = express.Router();
 
+const { tokenAuth, verifyInstagramSignature } = require("../middleware/auth");
+
 const {
   verifyWebhookController,
   receiveMessageController,
@@ -15,10 +17,13 @@ const { runCeo } = require("../agents/ceo/ceo.service");
 
 // --- Instagram DM webhook (Meta) ---
 router.get("/instagram", verifyWebhookController);
-router.post("/instagram", receiveMessageController);
+router.post("/instagram", verifyInstagramSignature, receiveMessageController);
 
 // --- Dizayner Agent — on-demand so'rov ---
-router.post("/dizayner/generate", generateController);
+router.post("/dizayner/generate", tokenAuth, generateController);
+
+// --- Global check for manual routes ---
+router.use("/manual", tokenAuth);
 
 // --- Qo'lda ishga tushirish (test/demo uchun, --dry-run rejimida) ---
 router.post("/manual/supervayzer", async (req, res) => {

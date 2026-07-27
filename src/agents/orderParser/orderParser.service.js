@@ -31,7 +31,7 @@ async function parseOrderText(messageText) {
     today_date: today.toLocaleDateString("uz-UZ", { day: "2-digit", month: "2-digit", year: "numeric" }),
   };
 
-  return withAgentLog("Dizayner_Agent", input, async () => {
+  return withAgentLog("OrderParser_Agent", input, async () => {
     try {
       const { json } = await callClaude(
         ORDER_PARSER_SYSTEM_PROMPT,

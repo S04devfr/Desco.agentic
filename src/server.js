@@ -10,8 +10,16 @@ const { scheduleRivojlantirish } = require("./agents/rivojlantirish/rivojlantiri
 const { scheduleCeo } = require("./agents/ceo/ceo.cron");
 const { initTelegramBot } = require("./integrations/telegramBot.service");
 
+const { basicAuth } = require("./middleware/auth");
+
 const app = express();
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 // EJS shablonlarini sozlash
 app.set("view engine", "ejs");
@@ -20,6 +28,7 @@ app.set("views", path.join(__dirname, "../views"));
 app.get("/health", (req, res) => res.json({ ok: true, service: "hunter-ai" }));
 app.use("/webhooks", webhooksRoutes);
 app.use("/agents", webhooksRoutes);
+app.use("/dashboard", basicAuth);
 app.use("/", dashboardRoutes);
 
 const PORT = process.env.PORT || 8787;

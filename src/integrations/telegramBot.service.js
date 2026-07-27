@@ -1232,6 +1232,59 @@ async function sendCeoQarzdorlikPrompt(pendingReminders, summary) {
 }
 
 async function analyzeImageAndCreateDallePrompt(imageUrl, captionText = "") {
+  // If OpenAI API key is missing, fallback to Claude Vision
+  if (!process.env.OPENAI_API_KEY && process.env.ANTHROPIC_API_KEY) {
+    console.log("[analyzeImageAndCreateDallePrompt] OpenAI API kaliti yo'q, Claude Vision'dan foydalaniladi...");
+    const imgRes = await fetch(imageUrl);
+    if (!imgRes.ok) throw new Error(`Rasmni yuklab bo'lmadi: ${imgRes.status}`);
+    const imgBuffer = await imgRes.arrayBuffer();
+    const base64Data = Buffer.from(imgBuffer).toString("base64");
+    const contentType = imgRes.headers.get("content-type") || "image/jpeg";
+
+    const systemPrompt = `Sen premium AI dizayner yordamchisisan.
+Foydalanuvchi senga mahsulot rasmini yubordi.
+Rasmdagi mahsulotni diqqat bilan o'rgan va unga mos keladigan, DALL-E 3 orqali generatsiya qilish mumkin bo'lgan reklama uchun visual prompt (tasvir yaratish uchun inglizcha matn) tayyorla.
+Javobingda faqat va faqat prompt matnini qaytar (hech qanday boshqa so'z, izoh yoki taglar qo'shma). Prompt ingliz tilida bo'lishi kerak. Reklama dizaynida yoki logoda matnlar ko'rinmasin (no text, typography or watermarks).`;
+
+    const userContent = [
+      {
+        type: "image",
+        source: {
+          type: "base64",
+          media_type: contentType,
+          data: base64Data
+        }
+      },
+      {
+        type: "text",
+        text: `Iltimos, ushbu mahsulot rasmini tahlil qil va unga mos keladigan DALL-E 3 reklama promptini tayyorla. Foydalanuvchining qo'shimcha so'rovi: "${captionText}"`
+      }
+    ];
+
+    const anthropicRes = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": process.env.ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: process.env.CLAUDE_MODEL || "claude-3-5-sonnet-latest",
+        max_tokens: 500,
+        system: systemPrompt,
+        messages: [{ role: "user", content: userContent }]
+      }),
+    });
+
+    if (!anthropicRes.ok) {
+      const errorBody = await anthropicRes.text();
+      throw new Error(`Claude Vision tahlilida xato: ${anthropicRes.status} ${errorBody}`);
+    }
+
+    const data = await anthropicRes.json();
+    return data.content?.[0]?.text?.trim() || "";
+  }
+
   const url = "https://api.openai.com/v1/chat/completions";
   const body = {
     model: "gpt-4o",
@@ -1279,6 +1332,19 @@ Javobingda faqat va faqat DALL-E 3 promptini qaytar (hech qanday boshqa so'z, iz
 }
 
 async function expandPromptWithGpt(userQuery) {
+  // If OpenAI API key is missing, fallback to Claude
+  if (!process.env.OPENAI_API_KEY && process.env.ANTHROPIC_API_KEY) {
+    console.log("[expandPromptWithGpt] OpenAI API kaliti yo'q, Claude'dan foydalaniladi...");
+    try {
+      const systemPrompt = "You are a professional advertising designer. Expand the user's brief into a detailed, creative, high-quality prompt for DALL-E 3 to generate a premium advertisement image, logo, or concept graphic. Focus on sleek design, vibrant colors, premium lighting, and clean composition. Do not return any introduction or explanation, return ONLY the expanded prompt in English.";
+      const { raw } = await callClaude(systemPrompt, userQuery, { expectJson: false, maxTokens: 800 });
+      return raw.trim() || userQuery;
+    } catch (err) {
+      console.warn("[expandPromptWithGpt - Claude fallback] Xatolik:", err.message);
+      return userQuery;
+    }
+  }
+
   const url = "https://api.openai.com/v1/chat/completions";
   const body = {
     model: "gpt-4o",

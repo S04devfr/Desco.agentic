@@ -5,7 +5,7 @@
  */
 
 const ANTHROPIC_URL = "https://api.anthropic.com/v1/messages";
-const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-sonnet-4-6";
+const CLAUDE_MODEL = process.env.CLAUDE_MODEL || "claude-3-5-sonnet-latest";
 
 const OPENAI_URL = "https://api.openai.com/v1/chat/completions";
 const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o";
@@ -155,7 +155,11 @@ function tryParseJson(text) {
   const cleaned = text.replace(/```json|```/g, "").trim();
   try {
     return JSON.parse(cleaned);
-  } catch {
+  } catch (err) {
+    console.error("⚠️ [JSON Parse Error] Matnni JSON qilib bo'lmadi:", err.message);
+    console.error("--- Muammoli matn boshlanishi ---");
+    console.error(text);
+    console.error("--- Muammoli matn tugashi ---");
     return null;
   }
 }
